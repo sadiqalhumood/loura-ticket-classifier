@@ -44,3 +44,10 @@ class Ticket(BaseModel):
     last_error: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class TicketPage(BaseModel):
+    items: list[Ticket]
+    total: int
+    limit: int
+    offset: int

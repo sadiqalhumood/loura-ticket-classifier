@@ -3,14 +3,14 @@ from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi import Depends, FastAPI, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import repository
 from app.db import get_connection, init_db
-from app.models import Ticket, TicketIn
+from app.models import Category, Priority, Status, Ticket, TicketIn, TicketPage
 
 
 @asynccontextmanager
@@ -92,3 +92,28 @@ def ingest_ticket(ticket_in: TicketIn, response: Response, conn: Db) -> Ticket:
     # Idempotent retry: return the stored ticket as-is, without reprocessing.
     response.status_code = status.HTTP_200_OK
     return ticket
+
+
+@app.get("/tickets/{ticket_id}", response_model=Ticket)
+def read_ticket(ticket_id: str, conn: Db) -> Ticket:
+    ticket = repository.get_ticket(conn, ticket_id)
+    if ticket is None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "ticket_not_found",
+            f"Ticket '{ticket_id}' does not exist.",
+        )
+    return ticket
+
+
+@app.get("/tickets", response_model=TicketPage)
+def list_tickets(
+    conn: Db,
+    category: Category | None = None,
+    priority: Priority | None = None,
+    status: Status | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> TicketPage:
+    items, total = repository.list_tickets(conn, category, priority, status, limit, offset)
+    return TicketPage(items=items, total=total, limit=limit, offset=offset)
