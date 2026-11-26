@@ -1,7 +1,8 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, StringConstraints
 
 
 class Category(StrEnum):
@@ -25,7 +26,8 @@ class Status(StrEnum):
 
 
 class TicketIn(BaseModel):
-    id: str = Field(min_length=1)
+    # Stripped before the length check, so "   " is rejected as empty.
+    id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     subject: str = ""
     body: str
 

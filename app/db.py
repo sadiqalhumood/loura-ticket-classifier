@@ -44,7 +44,10 @@ def _dict_factory(cursor: sqlite3.Cursor, row: tuple) -> dict:
 
 
 def get_connection(path: str | None = None) -> sqlite3.Connection:
-    conn = sqlite3.connect(path or get_db_path())
+    # FastAPI may open, use, and close a per-request connection on different
+    # threadpool threads. Each connection is still used by one request at a
+    # time, so disabling sqlite3's same-thread check is safe here.
+    conn = sqlite3.connect(path or get_db_path(), check_same_thread=False)
     conn.row_factory = _dict_factory
     return conn
 
