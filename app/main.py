@@ -1,3 +1,4 @@
+import logging
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -13,15 +14,32 @@ from app import repository
 from app.db import get_connection, init_db
 from app.llm import get_llm_client
 from app.models import Category, Priority, Status, Ticket, TicketIn, TicketPage
-from app.worker import WorkerPool
+from app.worker import WorkerConfig, WorkerPool
+
+logger = logging.getLogger(__name__)
+
+
+def recover_tickets(max_attempts: int) -> None:
+    """Requeue or fail tickets a previous run left in processing."""
+    conn = get_connection()
+    try:
+        requeued, failed = repository.recover_in_flight(conn, max_attempts)
+    finally:
+        conn.close()
+    # Warning level when something was recovered, so it shows under uvicorn's default logging.
+    level = logging.WARNING if requeued or failed else logging.INFO
+    logger.log(level, "Startup recovery: %d ticket(s) requeued, %d marked failed", requeued, failed)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    pool = None
     # WORKER_ENABLED=0 runs the API alone (used by tests that need tickets to stay pending).
-    pool = WorkerPool(get_llm_client()) if os.environ.get("WORKER_ENABLED", "1") != "0" else None
-    if pool:
+    if os.environ.get("WORKER_ENABLED", "1") != "0":
+        config = WorkerConfig.from_env()
+        recover_tickets(config.max_attempts)  # must finish before any worker claims
+        pool = WorkerPool(get_llm_client(), config)
         pool.start()
     try:
         yield

@@ -130,3 +130,28 @@ def mark_failed(conn: sqlite3.Connection, ticket_id: str, reason: str) -> bool:
     )
     conn.commit()
     return cursor.rowcount == 1
+
+
+INTERRUPTED_REASON = "interrupted by restart after max attempts"
+
+
+def recover_in_flight(conn: sqlite3.Connection, max_attempts: int) -> tuple[int, int]:
+    """Resolve tickets left in processing by a crash or shutdown. Run before workers start.
+
+    Tickets with attempts left go back to pending; the rest are failed.
+    Returns (requeued, failed). Both updates commit together or not at all.
+    """
+    now = _utc_now()
+    with conn:  # one transaction: commits on success, rolls back on error
+        requeued = conn.execute(
+            "UPDATE tickets SET status = ?, updated_at = ? WHERE status = ? AND attempts < ?",
+            (Status.PENDING, now, Status.PROCESSING, max_attempts),
+        ).rowcount
+        failed = conn.execute(
+            """
+            UPDATE tickets SET status = ?, last_error = ?, updated_at = ?
+            WHERE status = ? AND attempts >= ?
+            """,
+            (Status.FAILED, INTERRUPTED_REASON, now, Status.PROCESSING, max_attempts),
+        ).rowcount
+    return requeued, failed
