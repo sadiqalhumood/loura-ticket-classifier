@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS tickets (
 );
 CREATE INDEX IF NOT EXISTS idx_tickets_category_priority
     ON tickets (category, priority);
+-- Lets workers find the oldest pending ticket without scanning the table.
+CREATE INDEX IF NOT EXISTS idx_tickets_status_created
+    ON tickets (status, created_at, id);
 """
 
 
@@ -49,6 +52,10 @@ def get_connection(path: str | None = None) -> sqlite3.Connection:
     # time, so disabling sqlite3's same-thread check is safe here.
     conn = sqlite3.connect(path or get_db_path(), check_same_thread=False)
     conn.row_factory = _dict_factory
+    # WAL lets readers proceed while one writer writes; busy_timeout makes a
+    # second writer wait (up to 5s) for the lock instead of failing at once.
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
     return conn
 
 

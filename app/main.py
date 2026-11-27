@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
@@ -10,13 +11,23 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import repository
 from app.db import get_connection, init_db
+from app.llm import get_llm_client
 from app.models import Category, Priority, Status, Ticket, TicketIn, TicketPage
+from app.worker import WorkerPool
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    yield
+    # WORKER_ENABLED=0 runs the API alone (used by tests that need tickets to stay pending).
+    pool = WorkerPool(get_llm_client()) if os.environ.get("WORKER_ENABLED", "1") != "0" else None
+    if pool:
+        pool.start()
+    try:
+        yield
+    finally:
+        if pool:
+            await pool.stop()
 
 
 app = FastAPI(title="Ticket Classifier", lifespan=lifespan)
