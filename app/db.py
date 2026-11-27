@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS tickets (
     summary     TEXT NULL,
     attempts    INTEGER DEFAULT 0,
     last_error  TEXT NULL,
+    needs_review  INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+    review_reason TEXT NULL,
     created_at  TEXT,
     updated_at  TEXT
 );
@@ -59,10 +61,22 @@ def get_connection(path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an
+# existing table alone, so init_db adds any of these that are missing.
+_ADDED_COLUMNS = {
+    "needs_review": "INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1))",
+    "review_reason": "TEXT NULL",
+}
+
+
 def init_db(path: str | None = None) -> None:
     conn = get_connection(path)
     try:
         conn.executescript(SCHEMA)
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(tickets)")}
+        for column, definition in _ADDED_COLUMNS.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE tickets ADD COLUMN {column} {definition}")
         conn.commit()
     finally:
         conn.close()

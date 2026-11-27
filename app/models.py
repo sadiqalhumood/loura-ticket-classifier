@@ -42,6 +42,8 @@ class Ticket(BaseModel):
     summary: str | None = None
     attempts: int = 0
     last_error: str | None = None
+    needs_review: bool = False
+    review_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 

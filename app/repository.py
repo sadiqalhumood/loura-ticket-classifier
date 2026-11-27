@@ -3,6 +3,7 @@
 import sqlite3
 from datetime import UTC, datetime
 
+from app.injection import detect_injection
 from app.models import Category, Priority, Status, Ticket, TicketIn
 from app.validation import Classification
 
@@ -22,15 +23,29 @@ def create_ticket(conn: sqlite3.Connection, ticket_in: TicketIn) -> tuple[Ticket
     The single INSERT ... ON CONFLICT DO NOTHING statement is atomic, so two
     concurrent requests with the same id can never both create a row. The
     returned flag says whether this call created it.
+
+    Suspected prompt injection is flagged here, at ingestion, independently of
+    whatever the model later does with the ticket.
     """
     now = _utc_now()
+    review_reason = detect_injection(ticket_in.subject, ticket_in.body)
     cursor = conn.execute(
         """
-        INSERT INTO tickets (id, subject, body, status, attempts, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 0, ?, ?)
+        INSERT INTO tickets (id, subject, body, status, attempts, needs_review, review_reason,
+                             created_at, updated_at)
+        VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
         ON CONFLICT(id) DO NOTHING
         """,
-        (ticket_in.id, ticket_in.subject, ticket_in.body, Status.PENDING, now, now),
+        (
+            ticket_in.id,
+            ticket_in.subject,
+            ticket_in.body,
+            Status.PENDING,
+            review_reason is not None,
+            review_reason,
+            now,
+            now,
+        ),
     )
     conn.commit()
     created = cursor.rowcount == 1
@@ -45,12 +60,18 @@ def list_tickets(
     category: Category | None = None,
     priority: Priority | None = None,
     status: Status | None = None,
+    needs_review: bool | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[list[Ticket], int]:
     """Return one page of matching tickets plus the total number of matches."""
     # Column names are fixed literals; only values go in as parameters.
-    filters = {"category": category, "priority": priority, "status": status}
+    filters = {
+        "category": category,
+        "priority": priority,
+        "status": status,
+        "needs_review": needs_review,  # bool binds as 1/0
+    }
     clauses = [f"{column} = ?" for column, value in filters.items() if value is not None]
     params = [value for value in filters.values() if value is not None]
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""

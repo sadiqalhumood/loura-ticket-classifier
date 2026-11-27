@@ -141,8 +141,11 @@ def list_tickets(
     category: Category | None = None,
     priority: Priority | None = None,
     status: Status | None = None,
+    needs_review: bool | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> TicketPage:
-    items, total = repository.list_tickets(conn, category, priority, status, limit, offset)
+    items, total = repository.list_tickets(
+        conn, category, priority, status, needs_review, limit, offset
+    )
     return TicketPage(items=items, total=total, limit=limit, offset=offset)
